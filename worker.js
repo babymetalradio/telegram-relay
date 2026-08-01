@@ -22,54 +22,59 @@ export default {
       return new Response('Falta el texto', { status: 400 });
     }
 
-    let url, payload;
-    if (imagenUrl) {
-      url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`;
-      payload = {
-        chat_id: env.TELEGRAM_CHAT_ID,
-        photo: imagenUrl,
-        caption: texto,
-        parse_mode: 'HTML',
-      };
-    } else {
-      url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
-      payload = {
-        chat_id: env.TELEGRAM_CHAT_ID,
-        text: texto,
-        parse_mode: 'HTML',
-      };
-    }
-
-    const respuestaTelegram = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    let resultado = await respuestaTelegram.json();
-
-    if (!respuestaTelegram.ok && imagenUrl) {
-      const urlTexto = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
-      const respuestaTexto = await fetch(urlTexto, {
+    async function mandarSoloTexto() {
+      const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: env.TELEGRAM_CHAT_ID,
-          text: texto,
-          parse_mode: 'HTML',
-        }),
+        body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text: texto }),
       });
-      resultado = await respuestaTexto.json();
-      return new Response(JSON.stringify(resultado), {
-        status: respuestaTexto.ok ? 200 : 502,
+      const j = await r.json();
+      return new Response(JSON.stringify(j), {
+        status: r.ok ? 200 : 502,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    return new Response(JSON.stringify(resultado), {
-      status: respuestaTelegram.ok ? 200 : 502,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    if (!imagenUrl) {
+      return await mandarSoloTexto();
+    }
+
+    // Descargamos la imagen nosotros mismos (con un User-Agent normal, como
+    // haria un navegador) y la mandamos como archivo, en vez de solo pasarle
+    // la URL a Telegram - asi evitamos que la proteccion anti-hotlink del
+    // sitio bloquee a Telegram al intentar traerla directo.
+    try {
+      const respImagen = await fetch(imagenUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+          'Referer': 'https://datgarscan.page.gd/',
+        },
+      });
+      if (!respImagen.ok) return await mandarSoloTexto();
+
+      const bytesImagen = await respImagen.arrayBuffer();
+      if (bytesImagen.byteLength === 0) return await mandarSoloTexto();
+
+      const formulario = new FormData();
+      formulario.append('chat_id', env.TELEGRAM_CHAT_ID);
+      formulario.append('caption', texto.slice(0, 1024));
+      formulario.append('photo', new Blob([bytesImagen]), 'imagen.jpg');
+
+      const respuestaTelegram = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, {
+        method: 'POST',
+        body: formulario,
+      });
+
+      if (!respuestaTelegram.ok) return await mandarSoloTexto();
+
+      const resultado = await respuestaTelegram.json();
+      return new Response(JSON.stringify(resultado), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    } catch (e) {
+      return await mandarSoloTexto();
+    }
   },
 };
 
