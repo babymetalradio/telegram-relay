@@ -17,25 +17,59 @@ export default {
     }
 
     const texto = body.texto || '';
+    const imagenUrl = body.imagen_url || '';
     if (!texto) {
       return new Response('Falta el texto', { status: 400 });
     }
 
-    const url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
-    const respuestaTelegram = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    let url, payload;
+    if (imagenUrl) {
+      url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`;
+      payload = {
+        chat_id: env.TELEGRAM_CHAT_ID,
+        photo: imagenUrl,
+        caption: texto,
+        parse_mode: 'HTML',
+      };
+    } else {
+      url = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
+      payload = {
         chat_id: env.TELEGRAM_CHAT_ID,
         text: texto,
         parse_mode: 'HTML',
-      }),
+      };
+    }
+
+    const respuestaTelegram = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     });
 
-    const resultado = await respuestaTelegram.json();
+    let resultado = await respuestaTelegram.json();
+
+    if (!respuestaTelegram.ok && imagenUrl) {
+      const urlTexto = `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`;
+      const respuestaTexto = await fetch(urlTexto, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: env.TELEGRAM_CHAT_ID,
+          text: texto,
+          parse_mode: 'HTML',
+        }),
+      });
+      resultado = await respuestaTexto.json();
+      return new Response(JSON.stringify(resultado), {
+        status: respuestaTexto.ok ? 200 : 502,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     return new Response(JSON.stringify(resultado), {
       status: respuestaTelegram.ok ? 200 : 502,
       headers: { 'Content-Type': 'application/json' },
     });
   },
 };
+
